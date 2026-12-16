@@ -5,7 +5,6 @@ package tidbbatch
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"gorm.io/gorm"
 )
@@ -65,45 +64,5 @@ func route(next func(*gorm.DB)) func(*gorm.DB) {
 		stmt.ConnPool = pool
 		defer func() { stmt.ConnPool = original }()
 		next(db)
-	}
-}
-
-// Match just the two TiDB BATCH prefixes, never keywords in a string or
-// another statement. Leave syntax validation and parameter binding to TiDB
-// and the driver. Do not interpret executable comments as whitespace.
-func isBatch(sql string) bool {
-	sql = skipTrivia(sql)
-	if !keyword(sql, "BATCH") {
-		return false
-	}
-	sql = skipTrivia(sql[len("BATCH"):])
-	return keyword(sql, "ON") || keyword(sql, "LIMIT")
-}
-
-const whitespace = " \t\r\n\v\f"
-
-func keyword(sql, word string) bool {
-	n := len(word)
-	return len(sql) > n && strings.EqualFold(sql[:n], word) &&
-		(strings.ContainsRune(whitespace, rune(sql[n])) || sql[n] == '#' ||
-			strings.HasPrefix(sql[n:], "/*") || strings.HasPrefix(sql[n:], "--"))
-}
-
-func skipTrivia(sql string) string {
-	for {
-		sql = strings.TrimLeft(sql, whitespace)
-		switch {
-		case strings.HasPrefix(sql, "/*") && !strings.HasPrefix(sql, "/*!") && !strings.HasPrefix(sql, "/*T!"):
-			_, rest, ok := strings.Cut(sql[2:], "*/")
-			if !ok {
-				return ""
-			}
-			sql = rest
-		case strings.HasPrefix(sql, "#") || (strings.HasPrefix(sql, "--") &&
-			len(sql) > 2 && strings.ContainsRune(whitespace, rune(sql[2]))):
-			_, sql, _ = strings.Cut(sql, "\n")
-		default:
-			return sql
-		}
 	}
 }
