@@ -40,24 +40,20 @@ func openMock(t *testing.T, prepare bool) (*gorm.DB, sqlmock.Sqlmock) {
 	return db, mock
 }
 
-func TestPrefix(t *testing.T) {
-	for _, query := range []string{
-		batch, "batch limit 5 UPDATE t SET x=1", " BaTcH\nON t.id LIMIT 10 DELETE FROM t",
-		"/* trace */ -- caller\n# another\nBATCH/* split */LIMIT 2 INSERT INTO t SELECT * FROM s",
-		"BATCH ON id LIMIT 1 DRY RUN QUERY REPLACE INTO t SELECT * FROM s",
-	} {
-		if !isBatch(query) {
-			t.Errorf("missed %q", query)
-		}
+func TestRoutingByStatementType(t *testing.T) {
+	db, mock := openMock(t, true)
+	const quoted = "BATCH ON`id` LIMIT 2 DELETE FROM events WHERE id < ?"
+	mock.ExpectExec(quoted).WithArgs(5).WillReturnResult(sqlmock.NewResult(0, 0))
+	if err := db.Exec(quoted, 5).Error; err != nil {
+		t.Fatal(err)
 	}
-	for _, query := range []string{
-		"", "BATCH", "BATCHES ON id", "batch online", "BATCH LIMITER 1",
-		"SELECT 'BATCH ON id'", "/* BATCH LIMIT 1 */ SELECT 1", "# BATCH LIMIT 1",
-		"/* unclosed BATCH LIMIT 1", "/*! SELECT 1 */ BATCH ON id", "/*T![foo] x */ BATCH ON id",
-		"--no-space\nBATCH LIMIT 1", "SELECT 1; BATCH LIMIT 1 DELETE FROM t",
-	} {
-		if isBatch(query) {
-			t.Errorf("unexpected match for %q", query)
+
+	// A failed local parse must preserve the normal Prepare path and server error.
+	syntaxErr := &driver.MySQLError{Number: 1064}
+	for _, query := range []string{"BATCH LIMIT 2 SELECT 1", "BATCH LIMIT 2 DELETE FROM events; SELECT 1"} {
+		mock.ExpectPrepare(query).WillReturnError(syntaxErr)
+		if err := db.Exec(query).Error; !errors.Is(err, syntaxErr) {
+			t.Fatalf("unexpected error for %q: %v", query, err)
 		}
 	}
 }

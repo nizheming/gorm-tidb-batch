@@ -125,7 +125,8 @@ func run(dsn string) (err error) {
 	}
 	before := pool.prepares
 	var preview string
-	if err := db.Raw("BATCH ON create_time LIMIT 2 DRY RUN QUERY "+body, cutoff).Scan(&preview).Error; err != nil {
+	// Exercise a quoted identifier adjacent to ON that the old prefix check missed.
+	if err := db.Raw("BATCH ON`create_time` LIMIT 2 DRY RUN QUERY "+body, cutoff).Scan(&preview).Error; err != nil {
 		return err
 	}
 	if err := count(5); err != nil {
